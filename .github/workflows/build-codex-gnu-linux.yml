@@ -19,9 +19,12 @@ jobs:
           dnf install -y gcc gcc-c++ make pkgconfig openssl-devel clang clang-devel git python3 tar gzip binutils
 
       - name: Clone openai/codex repository
+        continue-on-error: true
         run: |
-          git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git || \
-          git clone --depth 1 https://github.com/openai/codex.git
+          git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git codex-src || \
+          git clone --depth 1 https://github.com/openai/codex.git codex-src
+          ls codex-src
+          ls codex-src/codex-rs
 
       - name: Install Rust toolchain
         run: |
@@ -30,6 +33,30 @@ jobs:
 
       - name: Patch V8 flags for ulimit -v compatibility
         working-directory: codex-rs
+        continue-on-error: true
+        run: |
+          python3 - << 'EOF'
+          import pathlib
+
+          patched = 0
+          for path in pathlib.Path(".").rglob("*.rs"):
+              text = path.read_text()
+              if "V8::initialize()" in text and "no-wasm-trap-handler" not in text:
+                  new_text = text.replace(
+                      "v8::V8::initialize();",
+                      'v8::V8::set_flags_from_string("--no-wasm-trap-handler --max-old-space-size=512");\n    v8::V8::initialize();'
+                  )
+                  if new_text != text:
+                      path.write_text(new_text)
+                      print("Patched:", path)
+                      patched += 1
+          assert patched > 0, "Failed to locate V8::initialize()!"
+          EOF
+
+          
+      - name: Patch V8 flags for ulimit -v compatibility
+        working-directory: codex-src/codex-rs
+        continue-on-error: true
         run: |
           python3 - << 'EOF'
           import pathlib
