@@ -18,11 +18,11 @@ jobs:
           df -h
 
       - name: Clone openai/codex repository
-        continue-on-error: true
         run: |
           git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git codex-src || \
           git clone --depth 1 https://github.com/openai/codex.git codex-src
           rm -rf codex-src/.git
+          echo Current Version: $(grep -m1 '^version' codex-src/codex-rs/Cargo.toml)
 
       - name: Patch V8 flags for ulimit -v compatibility
         working-directory: codex-src/codex-rs
@@ -84,14 +84,23 @@ jobs:
           name: codex-x86_64-unknown-linux-gnu
           path: codex-src/codex-rs/target/release/codex
 
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: codex_code_mode_host-x86_64-unknown-linux-gnu
+          path: codex-src/codex-rs/target/release/codex-code-mode-host
+          
       - name: remove build caches
         continue-on-error: true
         run: |
-          rm -rf codex-src/codex-rs/target/release/build
-          rm -rf codex-src/codex-rs/target/release/deps
+          sudo rm -rf codex-src/codex-rs/target/release/build
+          sudo rm -rf codex-src/codex-rs/target/release/deps
+          tree codex-src/codex-rs/target/release/
           
       - name: Upload artifact all
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: codex-x86_64-unknown-linux-gnu-all
           path: codex-src/codex-rs/target/release
