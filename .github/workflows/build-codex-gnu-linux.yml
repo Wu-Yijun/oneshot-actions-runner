@@ -1,0 +1,57 @@
+name: Build Codex Linux GNU (glibc <= 2.31 compatible)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-20.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev clang libclang-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Patch V8 flags for ulimit -v compatibility
+        working-directory: codex-rs
+        run: |
+          python3 - << 'EOF'
+          import pathlib
+
+          patched = 0
+          for path in pathlib.Path(".").rglob("*.rs"):
+              text = path.read_text()
+              if "V8::initialize()" in text and "no-wasm-trap-handler" not in text:
+                  new_text = text.replace(
+                      "v8::V8::initialize();",
+                      'v8::V8::set_flags_from_string("--no-wasm-trap-handler --max-old-space-size=512");\n    v8::V8::initialize();'
+                  )
+                  if new_text != text:
+                      path.write_text(new_text)
+                      print("Patched:", path)
+                      patched += 1
+          assert patched > 0, "Failed to locate V8::initialize()!"
+          EOF
+
+      - name: Build codex-cli (linux-gnu)
+        working-directory: codex-rs
+        run: |
+          cargo build --release --target x86_64-unknown-linux-gnu -p codex-cli
+
+      - name: Verify max required GLIBC version
+        run: |
+          objdump -T codex-rs/target/x86_64-unknown-linux-gnu/release/codex | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-x86_64-unknown-linux-gnu
+          path: codex-rs/target/x86_64-unknown-linux-gnu/release/codex
