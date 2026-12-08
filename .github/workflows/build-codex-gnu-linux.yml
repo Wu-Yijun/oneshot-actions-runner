@@ -23,36 +23,11 @@ jobs:
         run: |
           git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git codex-src || \
           git clone --depth 1 https://github.com/openai/codex.git codex-src
-          ls codex-src
-          ls codex-src/codex-rs
 
       - name: Install Rust toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
-
-      - name: Patch V8 flags for ulimit -v compatibility
-        working-directory: codex-rs
-        continue-on-error: true
-        run: |
-          python3 - << 'EOF'
-          import pathlib
-
-          patched = 0
-          for path in pathlib.Path(".").rglob("*.rs"):
-              text = path.read_text()
-              if "V8::initialize()" in text and "no-wasm-trap-handler" not in text:
-                  new_text = text.replace(
-                      "v8::V8::initialize();",
-                      'v8::V8::set_flags_from_string("--no-wasm-trap-handler --max-old-space-size=512");\n    v8::V8::initialize();'
-                  )
-                  if new_text != text:
-                      path.write_text(new_text)
-                      print("Patched:", path)
-                      patched += 1
-          assert patched > 0, "Failed to locate V8::initialize()!"
-          EOF
-
           
       - name: Patch V8 flags for ulimit -v compatibility
         working-directory: codex-src/codex-rs
@@ -77,16 +52,16 @@ jobs:
           EOF
 
       - name: Build codex-cli (linux-gnu)
-        working-directory: codex-rs
+        working-directory: codex-src/codex-rs
         run: |
           cargo build --release --target x86_64-unknown-linux-gnu -p codex-cli
 
       - name: Verify max required GLIBC version
         run: |
-          objdump -T codex-rs/target/x86_64-unknown-linux-gnu/release/codex | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
+          objdump -T codex-src/codex-rs/target/x86_64-unknown-linux-gnu/release/codex | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: codex-x86_64-unknown-linux-gnu
-          path: codex-rs/target/x86_64-unknown-linux-gnu/release/codex
+          path: codex-src/codex-rs/target/x86_64-unknown-linux-gnu/release/codex
