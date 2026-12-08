@@ -20,8 +20,8 @@ jobs:
 
       - name: Clone openai/codex repository
         run: |
-          git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com codex-src || \
-          git clone --depth 1 https://github.com codex-src
+          git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git || \
+          git clone --depth 1 https://github.com/openai/codex.git
 
       - name: Install Rust toolchain
         run: |
