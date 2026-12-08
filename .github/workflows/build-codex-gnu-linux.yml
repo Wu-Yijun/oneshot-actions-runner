@@ -2,7 +2,12 @@ name: Build Codex Linux GNU (AlmaLinux 9 / glibc 2.34)
 
 on:
   workflow_dispatch:
-
+    inputs:
+      codex_ref:
+        description: 'OpenAI Codex git branch or tag (e.g. main or rust-v0.174.0)'
+        required: false
+        default: 'main'
+        
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -13,8 +18,10 @@ jobs:
         run: |
           dnf install -y gcc gcc-c++ make pkgconfig openssl-devel clang clang-devel git python3 tar gzip binutils
 
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Clone openai/codex repository
+        run: |
+          git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com codex-src || \
+          git clone --depth 1 https://github.com codex-src
 
       - name: Install Rust toolchain
         run: |
