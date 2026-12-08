@@ -59,7 +59,7 @@ jobs:
             -e EXTRA_GN_ARGS='use_sysroot=false symbol_level=0 v8_symbol_level=0' \
             almalinux:9 bash -lc '
               set -euo pipefail
-              dnf install -y \
+              dnf install -y --allowerasing \
                 gcc gcc-c++ make pkgconfig openssl-devel \
                 clang clang-devel glib2-devel \
                 python3 git tar xz bzip2 curl
