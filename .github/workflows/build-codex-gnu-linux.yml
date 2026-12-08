@@ -14,15 +14,22 @@ jobs:
     container:
       image: almalinux:9
     steps:
+      - name: Free up disk space on host
+        run: |
+          # /__w 挂载自宿主机，清理宿主机映射的冗余目录（如可用）并查看空间
+          df -h
+          
       - name: Install system build dependencies
         run: |
           dnf install -y gcc gcc-c++ make pkgconfig openssl-devel clang clang-devel git python3 tar gzip binutils
+          dnf clean all
 
       - name: Clone openai/codex repository
         continue-on-error: true
         run: |
           git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git codex-src || \
           git clone --depth 1 https://github.com/openai/codex.git codex-src
+          rm -rf codex-src/.git
 
       - name: Install Rust toolchain
         run: |
@@ -53,6 +60,11 @@ jobs:
 
       - name: Build codex-cli (linux-gnu)
         working-directory: codex-src/codex-rs
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
+          CARGO_PROFILE_RELEASE_LTO: "thin"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_STRIP: "symbols"
         run: |
           cargo build --release --target x86_64-unknown-linux-gnu -p codex-cli
 
@@ -65,3 +77,9 @@ jobs:
         with:
           name: codex-x86_64-unknown-linux-gnu
           path: codex-src/codex-rs/target/x86_64-unknown-linux-gnu/release/codex
+          
+      - name: Upload artifact all
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-x86_64-unknown-linux-gnu-all
+          path: codex-src/codex-rs/target/x86_64-unknown-linux-gnu/release
