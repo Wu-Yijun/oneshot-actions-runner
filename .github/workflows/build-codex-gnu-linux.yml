@@ -45,7 +45,8 @@ jobs:
           assert patched > 0, "Failed to locate V8::initialize()!"
           EOF
 
-      - name: Build codex-cli inside AlmaLinux 9
+      - name: Build codex-cli and codex-code-mode-host inside AlmaLinux 9 (V8 from source)
+        timeout-minutes: 240
         run: |
           docker run --rm \
             -v "${{ github.workspace }}/codex-src:/work" \
@@ -54,18 +55,27 @@ jobs:
             -e CARGO_PROFILE_RELEASE_LTO=thin \
             -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
             -e CARGO_PROFILE_RELEASE_STRIP=symbols \
+            -e V8_FROM_SOURCE=1 \
+            -e EXTRA_GN_ARGS='use_sysroot=false symbol_level=0 v8_symbol_level=0' \
             almalinux:9 bash -lc '
               set -euo pipefail
-              dnf install -y gcc gcc-c++ make pkgconfig openssl-devel clang clang-devel
+              dnf install -y \
+                gcc gcc-c++ make pkgconfig openssl-devel \
+                clang clang-devel glib2-devel \
+                python3 git tar xz bzip2 curl
               curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
               source "$HOME/.cargo/env"
+
               cargo build --release -p codex-cli -p codex-code-mode-host
             '
 
       - name: Verify max required GLIBC version
         continue-on-error: true
         run: |
-          objdump -T codex-src/codex-rs/target/release/codex | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
+          for bin in codex codex-code-mode-host; do
+            echo "=== $bin ==="
+            objdump -T "codex-src/codex-rs/target/release/$bin" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
+          done
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
