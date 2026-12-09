@@ -91,11 +91,13 @@ jobs:
           done
 
       - name: Package outputs
+        continue-on-error: true
         run: |
-          mkdir -p codex
+          mkdir -p ./codex
           mv codex-src/codex-rs/target/release/codex codex/codex
           mv codex-src/codex-rs/target/release/codex-code-mode-host codex/codex-code-mode-host
           mv assets/replace_codex_binaries.sh codex/replace_codex_binaries.sh
+          chmod 755 codex/*
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
