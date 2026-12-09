@@ -4,9 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       codex_ref:
-        description: 'OpenAI Codex git branch or tag (e.g. main or rust-v0.175.0)'
-        required: false
-        default: 'main'
+        description: 'OpenAI Codex git branch or tag (e.g. rust-v0.175.0)'
+        required: true
 
 jobs:
   build:
@@ -22,8 +21,7 @@ jobs:
 
       - name: Clone openai/codex repository
         run: |
-          git clone --depth 1 --branch "${{ inputs.codex_ref || 'main' }}" https://github.com/openai/codex.git codex-src || \
-          git clone --depth 1 https://github.com/openai/codex.git codex-src
+          git clone --depth 1 --branch "${{ inputs.codex_ref }}" https://github.com/openai/codex.git codex-src
           rm -rf codex-src/.git
           echo Current Version: $(grep -m1 '^version' codex-src/codex-rs/Cargo.toml)
 
