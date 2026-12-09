@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       codex_ref:
-        description: 'OpenAI Codex git branch or tag (e.g. main or rust-v0.174.0)'
+        description: 'OpenAI Codex git branch or tag (e.g. main or rust-v0.175.0)'
         required: false
         default: 'main'
 
@@ -12,6 +12,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        
       - name: Free up ~30GB disk space on runner
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift /opt/hostedtoolcache/CodeQL
@@ -76,8 +79,7 @@ jobs:
               curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
               source "$HOME/.cargo/env"
 
-              # cargo build --release -p codex-cli -p codex-code-mode-host
-              cargo build --release -p codex-code-mode-host # Try code mode only!
+              cargo build --release -p codex-cli -p codex-code-mode-host
             '
 
       - name: Verify max required GLIBC version
@@ -88,31 +90,16 @@ jobs:
             objdump -T "codex-src/codex-rs/target/release/$bin" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
           done
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: codex-x86_64-unknown-linux-gnu
-          path: codex-src/codex-rs/target/release/codex
+      - name: Package outputs
+        run: |
+          mkdir -p codex
+          mv codex-src/codex-rs/target/release/codex codex/codex
+          mv codex-src/codex-rs/target/release/codex-code-mode-host codex/codex-code-mode-host
+          mv assets/replace_codex_binaries.sh codex/replace_codex_binaries.sh
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: codex_code_mode_host-x86_64-unknown-linux-gnu
-          path: codex-src/codex-rs/target/release/codex-code-mode-host
-          
-      - name: remove build caches
-        continue-on-error: true
-        run: |
-          sudo rm -rf codex-src/codex-rs/target/release/build
-          sudo rm -rf codex-src/codex-rs/target/release/deps
-          sudo find codex-src/codex-rs/target/release/ -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
-          tree codex-src/codex-rs/target/release/
-          
-      - name: Upload artifact all
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: codex-x86_64-unknown-linux-gnu-all
-          path: codex-src/codex-rs/target/release
+          name: codex-x86_64-unknown-linux-gnu-${{ inputs.codex_ref || 'main' }}
+          path: codex
