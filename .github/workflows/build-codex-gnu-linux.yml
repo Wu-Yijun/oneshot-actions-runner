@@ -24,25 +24,35 @@ jobs:
           rm -rf codex-src/.git
           echo Current Version: $(grep -m1 '^version' codex-src/codex-rs/Cargo.toml)
 
-      - name: Patch V8 flags for ulimit -v compatibility
+      - name: Patch V8 flags and disable V8 Sandbox for ulimit -v compatibility
         working-directory: codex-src/codex-rs
         run: |
           python3 - << 'EOF'
           import pathlib
 
-          patched = 0
+          # 1. Fix runtime V8 flags (remove unrecognized --no-wasm-trap-handler)
+          patched_flags = 0
           for path in pathlib.Path(".").rglob("*.rs"):
               text = path.read_text()
-              if "V8::initialize()" in text and "no-wasm-trap-handler" not in text:
+              if "v8::V8::initialize();" in text and "max-old-space-size" not in text:
                   new_text = text.replace(
                       "v8::V8::initialize();",
-                      'v8::V8::set_flags_from_string("--no-wasm-trap-handler --max-old-space-size=512");\n    v8::V8::initialize();'
+                      'v8::V8::set_flags_from_string("--max-old-space-size=512");\n    v8::V8::initialize();'
                   )
                   if new_text != text:
                       path.write_text(new_text)
-                      print("Patched:", path)
-                      patched += 1
-          assert patched > 0, "Failed to locate V8::initialize()!"
+                      print("Patched flags:", path)
+                      patched_flags += 1
+          assert patched_flags > 0, "Failed to locate v8::V8::initialize()!"
+
+          # 2. Disable V8 Sandbox Cargo feature (removes 1 TB sandbox cage)
+          cargo_toml = pathlib.Path("code-mode-runtime/Cargo.toml")
+          text = cargo_toml.read_text()
+          old = 'v8 = { workspace = true, features = ["v8_enable_sandbox"] }'
+          new = 'v8 = { workspace = true }'
+          assert old in text, "Expected v8_enable_sandbox feature line not found!"
+          cargo_toml.write_text(text.replace(old, new, 1))
+          print("Patched Cargo.toml:", cargo_toml)
           EOF
 
       - name: Build codex-cli and codex-code-mode-host inside AlmaLinux 9 (V8 from source)
@@ -56,7 +66,7 @@ jobs:
             -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
             -e CARGO_PROFILE_RELEASE_STRIP=symbols \
             -e V8_FROM_SOURCE=1 \
-            -e EXTRA_GN_ARGS='use_sysroot=false symbol_level=0 v8_symbol_level=0' \
+            -e EXTRA_GN_ARGS='use_sysroot=false symbol_level=0 v8_symbol_level=0 cppgc_enable_caged_heap=false cppgc_enable_pointer_compression=false' \
             almalinux:9 bash -lc '
               set -euo pipefail
               dnf install -y --allowerasing \
