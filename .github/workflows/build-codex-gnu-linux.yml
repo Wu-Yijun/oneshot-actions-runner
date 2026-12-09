@@ -106,6 +106,7 @@ jobs:
         run: |
           sudo rm -rf codex-src/codex-rs/target/release/build
           sudo rm -rf codex-src/codex-rs/target/release/deps
+          sudo find codex-src/codex-rs/target/release/ -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
           tree codex-src/codex-rs/target/release/
           
       - name: Upload artifact all
