@@ -76,7 +76,8 @@ jobs:
               curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
               source "$HOME/.cargo/env"
 
-              cargo build --release -p codex-cli -p codex-code-mode-host
+              # cargo build --release -p codex-cli -p codex-code-mode-host
+              cargo build --release -p codex-code-mode-host # Try code mode only!
             '
 
       - name: Verify max required GLIBC version
