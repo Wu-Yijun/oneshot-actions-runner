@@ -57,7 +57,7 @@ DAEMON_BIN=$CODEX_HOME_VALUE/packages/app-server-daemon/current/bin
 DAEMON_CODEX=$DAEMON_BIN/codex
 DAEMON_HOST=$DAEMON_BIN/codex-code-mode-host
 
-[ -d "$DAEMON_BIN" ] || die "daemon bin directory does not exist: $DAEMON_BIN"
+# [ -d "$DAEMON_BIN" ] || die "daemon bin directory does not exist: $DAEMON_BIN"
 
 case "$(uname -s):$(uname -m)" in
     Linux:x86_64)
@@ -103,6 +103,8 @@ fi
 [ -n "$CODEX_JS" ] || die "cannot locate @openai/codex/bin/codex.js from $CODEX_COMMAND"
 [ -f "$CODEX_JS" ] || die "Codex entry point does not exist: $CODEX_JS"
 
+CODEX_JS=$(realpath "$CODEX_JS")
+
 # Ask Node to perform the same optional-dependency resolution as Codex itself.
 # This avoids assumptions about pnpm's store layout or npm's global prefix.
 command -v node >/dev/null 2>&1 || die 'node is required to locate the platform package'
@@ -117,9 +119,8 @@ const requireFromCodex = createRequire(entrypoint);
 try {
   const packageJson = requireFromCodex.resolve(`${packageName}/package.json`);
   process.stdout.write(path.dirname(packageJson));
-} catch (error) {
-  process.stderr.write(`cannot resolve ${packageName}: ${error.message}\n`);
-  process.exit(1);
+} catch {
+  process.stdout.write(path.dirname(path.dirname(entrypoint)));
 }
 NODE
 ); then
@@ -193,16 +194,17 @@ say "Codex command: $CODEX_COMMAND"
 say "Platform package: $PLATFORM_ROOT"
 say "CODEX_HOME: $CODEX_HOME_VALUE"
 
-# Keep both installation locations consistent. The vendor host entry is a
-# wrapper on purpose: it delegates to the daemon package's current host.
-backup_file "$DAEMON_CODEX"
-backup_file "$DAEMON_HOST"
+# # Keep both installation locations consistent. The vendor host entry is a
+# # wrapper on purpose: it delegates to the daemon package's current host.
+# backup_file "$DAEMON_CODEX"
+# backup_file "$DAEMON_HOST"
 backup_file "$VENDOR_CODEX"
 backup_file "$VENDOR_HOST"
 
-install_binary "$CODEX_SOURCE" "$DAEMON_CODEX"
-install_binary "$HOST_SOURCE" "$DAEMON_HOST"
+# install_binary "$CODEX_SOURCE" "$DAEMON_CODEX"
+# install_binary "$HOST_SOURCE" "$DAEMON_HOST"
 install_binary "$CODEX_SOURCE" "$VENDOR_CODEX"
-install_wrapper
+install_binary "$HOST_SOURCE" "$VENDOR_HOST"
+# install_wrapper
 
 say 'done'
