@@ -95,7 +95,9 @@ jobs:
           sudo mv codex-src/codex-rs/target/release/codex codex/codex
           sudo mv codex-src/codex-rs/target/release/codex-code-mode-host codex/codex-code-mode-host
           sudo mv assets/replace_codex_binaries.sh codex/replace_codex_binaries.sh
+          sudo mv assets/replace_codex_readme.md codex/README.md
           sudo chmod 755 codex/*
+          sudo chmod 644 codex/README.md
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
