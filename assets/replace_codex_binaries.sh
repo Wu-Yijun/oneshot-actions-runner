@@ -1,6 +1,7 @@
 #!/bin/sh
-# Replace the two locally built Codex binaries and reconnect the platform
-# package's code-mode wrapper to the binary installed under CODEX_HOME.
+# Replace the two locally built Codex binaries in the installation selected by
+# the `codex` command. The command may come from a package-manager installation
+# or from the standalone installer.
 #
 # Expected files next to this script:
 #   codex
@@ -27,7 +28,7 @@ The script expects these two executable files next to itself:
 
 Environment overrides:
   CODEX_HOME   Codex home; default: $HOME/.codex
-  CODEX_BIN    Codex command to inspect; default: codex from PATH
+  CODEX_BIN    Codex command or path to inspect; default: codex from PATH
 EOF
     exit 2
 }
@@ -53,12 +54,6 @@ else
     CODEX_HOME_VALUE=$HOME/.codex
 fi
 
-DAEMON_BIN=$CODEX_HOME_VALUE/packages/app-server-daemon/current/bin
-DAEMON_CODEX=$DAEMON_BIN/codex
-DAEMON_HOST=$DAEMON_BIN/codex-code-mode-host
-
-# [ -d "$DAEMON_BIN" ] || die "daemon bin directory does not exist: $DAEMON_BIN"
-
 case "$(uname -s):$(uname -m)" in
     Linux:x86_64)
         TARGET_TRIPLE=x86_64-unknown-linux-musl
@@ -73,42 +68,20 @@ case "$(uname -s):$(uname -m)" in
         ;;
 esac
 
-# Resolve the JS entry point used by the currently selected `codex` command.
-# This works with pnpm/npm shims as well as a direct symlink to codex.js.
-if [ -n "${CODEX_BIN-}" ]; then
-    CODEX_COMMAND=$CODEX_BIN
-else
-    CODEX_COMMAND=$(command -v codex 2>/dev/null || true)
-fi
-[ -n "$CODEX_COMMAND" ] || die 'cannot find codex in PATH; set CODEX_BIN explicitly'
-
-CODEX_JS=
+CODEX_COMMAND=${CODEX_BIN:-codex}
 case "$CODEX_COMMAND" in
-    *.js)
-        CODEX_JS=$CODEX_COMMAND
-        ;;
+    */*) ;;
+    *) CODEX_COMMAND=$(command -v "$CODEX_COMMAND") || die 'cannot find codex in PATH; set CODEX_BIN to its path' ;;
 esac
+[ -f "$CODEX_COMMAND" ] && [ -r "$CODEX_COMMAND" ] \
+    || die "cannot read the Codex command: $CODEX_COMMAND"
+CODEX_COMMAND_REAL=$(realpath -- "$CODEX_COMMAND") \
+    || die "cannot resolve the Codex command: $CODEX_COMMAND"
 
-if [ -z "$CODEX_JS" ] && [ -r "$CODEX_COMMAND" ]; then
-    # pnpm's generated shim contains this exact marker.
-    CODEX_JS=$(sed -n 's/^# cmd-shim-target=//p' "$CODEX_COMMAND" | head -n 1)
-
-    # npm/bun shims commonly contain a quoted absolute path instead.
-    if [ -z "$CODEX_JS" ]; then
-        CODEX_JS=$(sed -nE "s/.*[\"']([^\"']*\/[@]openai\/codex\/bin\/codex\.js)[\"'].*/\1/p" \
-            "$CODEX_COMMAND" | head -n 1)
-    fi
-fi
-
-[ -n "$CODEX_JS" ] || die "cannot locate @openai/codex/bin/codex.js from $CODEX_COMMAND"
-[ -f "$CODEX_JS" ] || die "Codex entry point does not exist: $CODEX_JS"
-
-CODEX_JS=$(realpath "$CODEX_JS")
-
-# Ask Node to perform the same optional-dependency resolution as Codex itself.
-# This avoids assumptions about pnpm's store layout or npm's global prefix.
-command -v node >/dev/null 2>&1 || die 'node is required to locate the platform package'
-if ! PLATFORM_ROOT=$(node - "$CODEX_JS" "$PLATFORM_PACKAGE" <<'NODE'
+resolve_platform_root() {
+    # Resolve from this entry point's dependencies, independent of global Node
+    # modules or inherited Node options.
+    NODE_OPTIONS= NODE_PATH= node --no-global-search-paths - "$1" "$PLATFORM_PACKAGE" <<'NODE'
 const path = require("path");
 const { createRequire } = require("module");
 
@@ -120,29 +93,22 @@ try {
   const packageJson = requireFromCodex.resolve(`${packageName}/package.json`);
   process.stdout.write(path.dirname(packageJson));
 } catch {
-  process.stdout.write(path.dirname(path.dirname(entrypoint)));
+  process.exit(1);
 }
 NODE
-); then
-    die "cannot resolve platform package $PLATFORM_PACKAGE"
-fi
+}
 
-VENDOR_BIN=$PLATFORM_ROOT/vendor/$TARGET_TRIPLE/bin
-VENDOR_CODEX=$VENDOR_BIN/codex
-VENDOR_HOST=$VENDOR_BIN/codex-code-mode-host
-
-[ -d "$VENDOR_BIN" ] || die "vendor bin directory does not exist: $VENDOR_BIN"
-[ -e "$VENDOR_CODEX" ] || die "vendor codex binary does not exist: $VENDOR_CODEX"
-[ -e "$VENDOR_HOST" ] || die "vendor host entry does not exist: $VENDOR_HOST"
+is_elf() {
+    [ "$(LC_ALL=C od -An -tx1 -N4 -- "$1" | tr -d ' \n')" = 7f454c46 ]
+}
 
 STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP_TAG=$STAMP.$$
 
 backup_file() {
     original=$1
-    [ -e "$original" ] || [ -L "$original" ] || return 0
     backup=$original.bak.$BACKUP_TAG
-    cp -p -- "$original" "$backup" \
+    cp -pP -- "$original" "$backup" \
         || die "cannot back up $original to $backup"
     say "backup: $backup"
 }
@@ -157,54 +123,79 @@ install_binary() {
         rm -f -- "$temporary"
         die "cannot prepare $target"
     fi
-    if ! mv -f -- "$temporary" "$target"; then
+    if ! mv -fT -- "$temporary" "$target"; then
         rm -f -- "$temporary"
         die "cannot install $target"
     fi
     say "installed: $target"
 }
 
-# Produce one safely quoted shell word for the generated vendor wrapper.
-shell_quote() {
-    printf "'"
-    printf '%s' "$1" | sed "s/'/'\\\\''/g"
-    printf "'"
-}
-
-install_wrapper() {
-    temporary=$(mktemp "$VENDOR_HOST.tmp.XXXXXX") \
-        || die "cannot create temporary wrapper beside $VENDOR_HOST"
-    quoted_host=$(shell_quote "$DAEMON_HOST")
-
-    if ! {
-        printf '%s\n' '#!/usr/bin/env bash'
-        printf 'RUST_LOG="${RUST_LOG:-debug}" exec %s "$@"\n' "$quoted_host"
-    } >"$temporary" || ! chmod 755 "$temporary"; then
-        rm -f -- "$temporary"
-        die "cannot prepare wrapper $VENDOR_HOST"
+replace_binaries() (
+    codex_target=$1
+    host_target=$2
+    [ -f "$codex_target" ] || die "missing installed binary: $codex_target"
+    [ "$CODEX_SOURCE" != "$codex_target" ] || die "source and destination are the same: $codex_target"
+    if [ -n "$host_target" ]; then
+        [ -f "$host_target" ] || die "missing installed host: $host_target"
+        [ "$HOST_SOURCE" != "$host_target" ] || die "source and destination are the same: $host_target"
     fi
-    if ! mv -f -- "$temporary" "$VENDOR_HOST"; then
-        rm -f -- "$temporary"
-        die "cannot install wrapper $VENDOR_HOST"
+
+    backup_file "$codex_target"
+    if [ -n "$host_target" ]; then
+        backup_file "$host_target"
+        install_binary "$HOST_SOURCE" "$host_target"
     fi
-    say "installed wrapper: $VENDOR_HOST -> $DAEMON_HOST"
-}
+    install_binary "$CODEX_SOURCE" "$codex_target"
+)
 
 say "Codex command: $CODEX_COMMAND"
-say "Platform package: $PLATFORM_ROOT"
-say "CODEX_HOME: $CODEX_HOME_VALUE"
+if is_elf "$CODEX_COMMAND_REAL"; then
+    # The visible command links through `current` to the selected release.
+    # The actual binary's sibling is the host even when there is no PATH shim.
+    NATIVE_HOST=${CODEX_COMMAND_REAL%/*}/codex-code-mode-host
+    if [ ! -f "$NATIVE_HOST" ]; then
+        say "No companion code-mode host found: $NATIVE_HOST"
+        NATIVE_HOST=
+    fi
+    replace_binaries "$CODEX_COMMAND_REAL" "$NATIVE_HOST"
 
-# # Keep both installation locations consistent. The vendor host entry is a
-# # wrapper on purpose: it delegates to the daemon package's current host.
-# backup_file "$DAEMON_CODEX"
-# backup_file "$DAEMON_HOST"
-backup_file "$VENDOR_CODEX"
-backup_file "$VENDOR_HOST"
-
-# install_binary "$CODEX_SOURCE" "$DAEMON_CODEX"
-# install_binary "$HOST_SOURCE" "$DAEMON_HOST"
-install_binary "$CODEX_SOURCE" "$VENDOR_CODEX"
-install_binary "$HOST_SOURCE" "$VENDOR_HOST"
-# install_wrapper
+    DAEMON_ROOT=$CODEX_HOME_VALUE/packages/app-server-daemon/current
+    if [ -f "$DAEMON_ROOT/bin/codex" ]; then
+        DAEMON_CODEX=$(realpath -- "$DAEMON_ROOT/bin/codex")
+    elif [ -f "$DAEMON_ROOT/codex" ]; then
+        DAEMON_CODEX=$(realpath -- "$DAEMON_ROOT/codex")
+    else
+        DAEMON_CODEX=
+    fi
+    if [ -n "$DAEMON_CODEX" ] && [ "$DAEMON_CODEX" != "$CODEX_COMMAND_REAL" ]; then
+        DAEMON_HOST=${DAEMON_CODEX%/*}/codex-code-mode-host
+        if [ ! -f "$DAEMON_HOST" ]; then
+            say "No companion code-mode host found: $DAEMON_HOST"
+            DAEMON_HOST=
+        fi
+        replace_binaries "$DAEMON_CODEX" "$DAEMON_HOST"
+    fi
+else
+    case "$CODEX_COMMAND_REAL" in
+        *.js) CODEX_JS=$CODEX_COMMAND_REAL ;;
+        *)
+            # pnpm records the entry point in its generated shim. Some shims
+            # instead quote the entry point in the command they launch.
+            CODEX_JS=$(sed -n 's/^# cmd-shim-target=//p' "$CODEX_COMMAND_REAL" | head -n 1)
+            if [ -z "$CODEX_JS" ]; then
+                CODEX_JS=$(sed -nE "s/.*[\"']([^\"']*\/[@]openai\/codex\/bin\/codex\.js)[\"'].*/\1/p" \
+                    "$CODEX_COMMAND_REAL" | head -n 1)
+            fi
+            ;;
+    esac
+    [ -n "$CODEX_JS" ] || die "unrecognized Codex command: $CODEX_COMMAND; set CODEX_BIN to codex.js or the native binary"
+    [ -f "$CODEX_JS" ] || die "Codex entry point does not exist: $CODEX_JS"
+    CODEX_JS=$(realpath -- "$CODEX_JS")
+    command -v node >/dev/null 2>&1 || die 'node is required to locate the platform package'
+    PLATFORM_ROOT=$(resolve_platform_root "$CODEX_JS") || die "cannot resolve platform package $PLATFORM_PACKAGE"
+    VENDOR_BIN=$PLATFORM_ROOT/vendor/$TARGET_TRIPLE/bin
+    say "Platform package: $PLATFORM_ROOT"
+    replace_binaries "$VENDOR_BIN/codex" "$VENDOR_BIN/codex-code-mode-host"
+fi
 
 say 'done'
