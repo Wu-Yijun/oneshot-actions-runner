@@ -14,93 +14,129 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         
-      - name: Free up ~30GB disk space on runner
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift /opt/hostedtoolcache/CodeQL
-          df -h
+      # - name: Free up ~30GB disk space on runner
+      #   run: |
+      #     sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift /opt/hostedtoolcache/CodeQL
+      #     df -h
 
-      - name: Clone openai/codex repository
-        run: |
-          git clone --depth 1 --branch "${{ inputs.codex_ref }}" https://github.com/openai/codex.git codex-src
-          rm -rf codex-src/.git
-          echo Current Version: $(grep -m1 '^version' codex-src/codex-rs/Cargo.toml)
+      # - name: Clone openai/codex repository
+      #   run: |
+      #     git clone --depth 1 --branch "${{ inputs.codex_ref }}" https://github.com/openai/codex.git codex-src
+      #     rm -rf codex-src/.git
+      #     echo Current Version: $(grep -m1 '^version' codex-src/codex-rs/Cargo.toml)
 
-      - name: Patch V8 flags and disable V8 Sandbox for ulimit -v compatibility
-        working-directory: codex-src/codex-rs
-        run: |
-          python3 - << 'EOF'
-          import pathlib
+      # - name: Patch V8 flags and disable V8 Sandbox for ulimit -v compatibility
+      #   working-directory: codex-src/codex-rs
+      #   run: |
+      #     python3 - << 'EOF'
+      #     import pathlib
 
-          # 1. Fix runtime V8 flags (remove unrecognized --no-wasm-trap-handler)
-          patched_flags = 0
-          for path in pathlib.Path(".").rglob("*.rs"):
-              text = path.read_text()
-              if "v8::V8::initialize();" in text and "max-old-space-size" not in text:
-                  new_text = text.replace(
-                      "v8::V8::initialize();",
-                      'v8::V8::set_flags_from_string("--max-old-space-size=512");\n    v8::V8::initialize();'
-                  )
-                  if new_text != text:
-                      path.write_text(new_text)
-                      print("Patched flags:", path)
-                      patched_flags += 1
-          assert patched_flags > 0, "Failed to locate v8::V8::initialize()!"
+      #     # 1. Fix runtime V8 flags (remove unrecognized --no-wasm-trap-handler)
+      #     patched_flags = 0
+      #     for path in pathlib.Path(".").rglob("*.rs"):
+      #         text = path.read_text()
+      #         if "v8::V8::initialize();" in text and "max-old-space-size" not in text:
+      #             new_text = text.replace(
+      #                 "v8::V8::initialize();",
+      #                 'v8::V8::set_flags_from_string("--max-old-space-size=512");\n    v8::V8::initialize();'
+      #             )
+      #             if new_text != text:
+      #                 path.write_text(new_text)
+      #                 print("Patched flags:", path)
+      #                 patched_flags += 1
+      #     assert patched_flags > 0, "Failed to locate v8::V8::initialize()!"
 
-          # 2. Disable V8 Sandbox Cargo feature (removes 1 TB sandbox cage)
-          cargo_toml = pathlib.Path("code-mode-runtime/Cargo.toml")
-          text = cargo_toml.read_text()
-          old = 'v8 = { workspace = true, features = ["v8_enable_sandbox"] }'
-          new = 'v8 = { workspace = true }'
-          assert old in text, "Expected v8_enable_sandbox feature line not found!"
-          cargo_toml.write_text(text.replace(old, new, 1))
-          print("Patched Cargo.toml:", cargo_toml)
-          EOF
+      #     # 2. Disable V8 Sandbox Cargo feature (removes 1 TB sandbox cage)
+      #     cargo_toml = pathlib.Path("code-mode-runtime/Cargo.toml")
+      #     text = cargo_toml.read_text()
+      #     old = 'v8 = { workspace = true, features = ["v8_enable_sandbox"] }'
+      #     new = 'v8 = { workspace = true }'
+      #     assert old in text, "Expected v8_enable_sandbox feature line not found!"
+      #     cargo_toml.write_text(text.replace(old, new, 1))
+      #     print("Patched Cargo.toml:", cargo_toml)
+      #     EOF
 
-      - name: Build codex-cli and codex-code-mode-host inside AlmaLinux 9 (V8 from source)
-        timeout-minutes: 240
-        run: |
-          docker run --rm \
-            -v "${{ github.workspace }}/codex-src:/work" \
-            -w /work/codex-rs \
-            -e CARGO_PROFILE_RELEASE_DEBUG=0 \
-            -e CARGO_PROFILE_RELEASE_LTO=thin \
-            -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            -e CARGO_PROFILE_RELEASE_STRIP=symbols \
-            -e V8_FROM_SOURCE=1 \
-            -e EXTRA_GN_ARGS='use_sysroot=false symbol_level=0 v8_symbol_level=0 cppgc_enable_caged_heap=false cppgc_enable_pointer_compression=false' \
-            almalinux:9 bash -lc '
-              set -euo pipefail
-              dnf install -y --allowerasing \
-                gcc gcc-c++ make pkgconfig openssl-devel \
-                clang clang-devel glib2-devel \
-                python3 git tar xz bzip2 curl
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-              source "$HOME/.cargo/env"
+      # - name: Build codex-cli and codex-code-mode-host inside AlmaLinux 9 (V8 from source)
+      #   timeout-minutes: 240
+      #   run: |
+      #     docker run --rm \
+      #       -v "${{ github.workspace }}/codex-src:/work" \
+      #       -w /work/codex-rs \
+      #       -e CARGO_PROFILE_RELEASE_DEBUG=0 \
+      #       -e CARGO_PROFILE_RELEASE_LTO=thin \
+      #       -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+      #       -e CARGO_PROFILE_RELEASE_STRIP=symbols \
+      #       -e V8_FROM_SOURCE=1 \
+      #       -e EXTRA_GN_ARGS='use_sysroot=false symbol_level=0 v8_symbol_level=0 cppgc_enable_caged_heap=false cppgc_enable_pointer_compression=false' \
+      #       almalinux:9 bash -lc '
+      #         set -euo pipefail
+      #         dnf install -y --allowerasing \
+      #           gcc gcc-c++ make pkgconfig openssl-devel \
+      #           clang clang-devel glib2-devel \
+      #           python3 git tar xz bzip2 curl
+      #         curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+      #         source "$HOME/.cargo/env"
 
-              cargo build --release -p codex-cli -p codex-code-mode-host
-            '
+      #         cargo build --release -p codex-cli -p codex-code-mode-host
+      #       '
 
-      - name: Verify max required GLIBC version
-        continue-on-error: true
-        run: |
-          for bin in codex codex-code-mode-host; do
-            echo "=== $bin ==="
-            objdump -T "codex-src/codex-rs/target/release/$bin" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
-          done
+      # - name: Verify max required GLIBC version
+      #   continue-on-error: true
+      #   run: |
+      #     for bin in codex codex-code-mode-host; do
+      #       echo "=== $bin ==="
+      #       objdump -T "codex-src/codex-rs/target/release/$bin" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5
+      #     done
 
       - name: Package outputs
         continue-on-error: true
         run: |
           sudo mkdir -p ./codex
-          sudo mv codex-src/codex-rs/target/release/codex codex/codex
-          sudo mv codex-src/codex-rs/target/release/codex-code-mode-host codex/codex-code-mode-host
+          # sudo mv codex-src/codex-rs/target/release/codex codex/codex
+          # sudo mv codex-src/codex-rs/target/release/codex-code-mode-host codex/codex-code-mode-host
           sudo mv assets/replace_codex_binaries.sh codex/replace_codex_binaries.sh
           sudo mv assets/replace_codex_readme.md codex/README.md
           sudo chmod 755 codex/*
           sudo chmod 644 codex/README.md
 
+      - name: PreRelease
+        id: str
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const tag = '${{inputs.codex_ref}}'.trim();
+          const version = tag.startsWith("rust-") ? tag.slice(5) : tag;
+
+          const release_tag = `codex-${version}`;
+          const file = `codex-x86_64-unknown-linux-gnu-${tag}.zip`;
+          const title = `Codex Code Mode Fixed - ${version}`;
+
+          let notes = fs.readFileSync("codex/README.md", "utf-8");
+          notes = notes.replace("UPSTREAM_VERSION", tag);
+          notes = notes.replace("DOWNLOAD_URL", `https://github.com/${{github.repository}}/releases/download/${release_tag}/${file}`);
+          fs.writeFileSync("codex/README.md", notes, "utf-8");
+
+          const outputPath = process.env.GITHUB_OUTPUT;
+          if (outputPath) {
+            fs.appendFileSync(outputPath, `file=${file}\n`);
+            fs.appendFileSync(outputPath, `release_tag=${release_tag}\n`);
+            fs.appendFileSync(outputPath, `title=${title}\n`);
+          }
+          EOF
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: codex-x86_64-unknown-linux-gnu-${{ inputs.codex_ref || 'main' }}
+          name: ${{ steps.str.outputs.file }}
           path: codex
+      
+      - name: Zip release files
+        run: zip -r ${{ steps.str.outputs.file }} ./codex/*
+        
+      - name: Publish to Release
+        env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{steps.str.outputs.release_tag}}" "${{ steps.str.outputs.file }}" \
+            --title "${{ steps.str.outputs.title }}" \
+            --notes-file ./codex/README.md
