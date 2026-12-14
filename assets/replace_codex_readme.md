@@ -3,16 +3,22 @@
 直接使用最新版 codex cli 和 gpt models 会在执行命令的时候失败, 因此需要替换为专门为该集群编译的版本.
 *构建工作流见 [https://github.com/Wu-Yijun/oneshot-actions-runner](https://github.com/Wu-Yijun/oneshot-actions-runner/blob/main/.github/workflows/build-codex-gnu-linux.yml)*
 
+> 当前构建版本:
+> - **codex** & **codex-code-mode-host**: `UPSTREAM_VERSION`
+> - **glibc**: 2.34
+
 ## Usage
+
+[**点击下载替换程序和脚本**](DOWNLOAD_URL)
 
 如果你是通过 pnpm/npm 安装的, 且路径中存在 node, 直接运行一键替换脚本:
 ```bash
-./replace_codex_npm.sh
+./replace_codex_binaries.sh
 ```
 
 如果你是直接安装的 codex cli 二进制程序(比如通过 `curl -fsSL https://chatgpt.com/codex/install.sh | sh`), 也可以运行一键替换脚本:
 ```bash
-./replace_codex_npm.sh
+./replace_codex_binaries.sh
 ```
 
 替换完成后, 应终止所有后台运行的程序和服务再启动新的 codex 程序:
@@ -56,4 +62,3 @@ pkill -9 -f codex-code-mode-host
 
 因此, 独立构建的版本添加了一系列 flag 以限制 V8 的默认行为, 保证内存申请小于 100GB, code-mode程序不再崩溃.
 此外, 构建时还使用了低版本的 linux 环境, 以保证 glibc 版本为 2.34 以适应集群 AlmaLinux 9 的环境.
-
